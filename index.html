@@ -1,0 +1,377 @@
+
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vansh - Personal AI Assistant</title>
+    <!-- Load Tailwind CSS via CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom scrollbar for chat history */
+        #chat-messages::-webkit-scrollbar {
+            width: 8px;
+        }
+        #chat-messages::-webkit-scrollbar-thumb {
+            background-color: #4f46e5; /* Indigo-600 */
+            border-radius: 4px;
+        }
+        #chat-messages::-webkit-scrollbar-track {
+            background-color: #f3f4f6;
+        }
+        /* Full height minus input area */
+        .chat-area-height {
+            max-height: calc(100vh - 120px); 
+            min-height: 400px;
+        }
+        /* Bouncing animation for typing indicator */
+        @keyframes bounce {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1.0); }
+        }
+        .animate-bounce-delay > div {
+            animation: bounce 1.4s infinite;
+        }
+
+        /* Gradient for the Avatar circle (similar to the image) */
+        .avatar-gradient {
+            background: linear-gradient(135deg, #a78bfa, #818cf8); /* Indigo-400 to Violet-400 */
+        }
+    </style>
+</head>
+<body class="bg-gray-50 flex justify-center items-center p-4 min-h-screen font-[Inter]">
+
+    <!-- Main Chatbot Container -->
+    <div class="w-full max-w-4xl bg-white shadow-2xl shadow-indigo-400/50 rounded-3xl flex flex-col h-full overflow-hidden border border-gray-100">
+        
+        <!-- Chat Area (Profile, Suggestions, and Messages) -->
+        <div id="chat-messages" class="flex-grow p-8 space-y-8 overflow-y-auto chat-area-height transition-all duration-300">
+
+            <!-- Initial Profile and Greeting Section (Always visible at the top) -->
+            <div id="initial-profile" class="flex flex-col items-center justify-center text-center">
+                <!-- Avatar (VT circle) -->
+                <div class="avatar-gradient w-24 h-24 rounded-full flex items-center justify-center mb-6 shadow-xl">
+                    <span class="text-4xl font-bold text-white">VT</span>
+                </div>
+                
+                <h1 class="text-4xl font-extrabold text-gray-800 mb-2">
+                    Hello! I am Vansh AI 👋
+                </h1>
+                <p class="text-lg text-gray-500 max-w-xl">
+                    I am Vansh Tailor, a Data Science student at IIT Madras. I specialize in C++, Java, DSA, and Full-Stack Development and can assist you with your queries.
+                </p>
+            </div>
+
+            <!-- Suggestion Buttons Section (Hidden after first interaction) -->
+            <div id="suggestions-area" class="flex flex-col items-center">
+                <div id="suggestion-buttons" class="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl w-full pt-6">
+                    <!-- Buttons will be rendered here by JS -->
+                </div>
+            </div>
+
+            <!-- Conversation History starts here -->
+            <div id="conversation-history" class="space-y-6 pt-4 border-t border-gray-100">
+                <!-- User and Model messages will be appended here -->
+            </div>
+
+            <!-- Typing Indicator -->
+            <div id="typing-indicator" class="flex justify-start hidden">
+                <div class="bg-gray-200 p-3 rounded-2xl rounded-tl-none max-w-xs shadow-md animate-bounce-delay">
+                    <div class="flex space-x-1">
+                        <div class="h-2 w-2 bg-indigo-600 rounded-full" style="animation-delay: -0.32s;"></div>
+                        <div class="h-2 w-2 bg-indigo-600 rounded-full" style="animation-delay: -0.16s;"></div>
+                        <div class="h-2 w-2 bg-indigo-600 rounded-full"></div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Input and Error Area -->
+        <div class="p-6 border-t border-gray-200 bg-white rounded-b-3xl">
+            <div id="error-box" class="p-3 mb-3 bg-red-100 text-red-700 rounded-xl hidden text-sm font-medium border border-red-300 shadow-inner">
+                <!-- Error messages go here -->
+            </div>
+            <div class="flex space-x-3">
+                <input type="text" id="user-input" placeholder="Ask anything about code, DSA, or technology..." 
+                       class="flex-grow p-4 border-2 border-gray-300 rounded-full focus:outline-none focus:ring-4 focus:ring-indigo-600 focus:border-indigo-600 text-gray-800 shadow-md transition duration-300"
+                       onkeydown="if(event.key === 'Enter') document.getElementById('send-btn').click()">
+                <button id="send-btn" 
+                        class="bg-black hover:bg-gray-800 text-white font-semibold py-4 px-6 rounded-full shadow-lg shadow-gray-400/50 transition duration-300 focus:outline-none focus:ring-4 focus:ring-gray-500 disabled:bg-gray-500">
+                    Send
+                </button>
+            </div>
+             <div class="text-xs text-center text-gray-400 mt-2">
+                Refresh the browser to start a "New Chat".
+            </div>
+        </div>
+    </div>
+    
+    <!-- JavaScript Logic -->
+    <script>
+        // --- 1. CONFIGURATION AND STATE ---
+        // 🚨 IMPORTANT: Please replace 'YOUR_GEMINI_API_KEY_HERE' with your actual Gemini API key.
+        const API_KEY = "AIzaSyABi__kxxjtUBu7zumsUozxmA5CLV96-3o"; 
+        
+        const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${API_KEY}`;
+        
+        let chatHistory = [];
+        let isGenerating = false;
+        // The delay has been removed to make the response faster.
+        const THINKING_DELAY_MS = 0; 
+
+        // Suggested prompts array (English)
+        const SUGGESTIONS = [
+            { icon: '🚀', text: "Explain the fundamentals of Data Science" },
+            { icon: '💡', text: "How do I start a Full-Stack App?" },
+            { icon: '✨', text: "What is Dynamic Programming in DSA?" },
+            { icon: '🛡️', text: "Provide advice on optimizing SQL Queries" }
+        ];
+
+        // DOM elements
+        const chatMessagesEl = document.getElementById('chat-messages');
+        const userInputEl = document.getElementById('user-input');
+        const sendButtonEl = document.getElementById('send-btn');
+        const typingIndicatorEl = document.getElementById('typing-indicator');
+        const errorBoxEl = document.getElementById('error-box');
+        const suggestionButtonsEl = document.getElementById('suggestion-buttons');
+        const suggestionsAreaEl = document.getElementById('suggestions-area');
+        const conversationHistoryEl = document.getElementById('conversation-history');
+
+        // --- 2. UTILITIES AND API HANDLING ---
+
+        /**
+         * Generic fetch wrapper with exponential backoff for reliable API calls.
+         */
+        const exponentialBackoffFetch = async (url, options, maxRetries = 5) => {
+            for (let attempt = 0; attempt < maxRetries; attempt++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (response.ok) {
+                        return response;
+                    }
+                    // Handle rate limiting (429) or temporary server errors (5xx)
+                    if (response.status === 429 || response.status >= 500) {
+                        const delay = Math.pow(2, attempt) * 1000 + Math.random() * 1000;
+                        console.warn(`API call failed with status ${response.status}. Retrying in ${delay.toFixed(0)}ms...`);
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        continue; 
+                    }
+                    // For other non-retryable errors
+                    throw new Error(`API returned status ${response.status}: ${response.statusText}`);
+
+                } catch (error) {
+                    if (attempt === maxRetries - 1) {
+                        console.error("API Call failed after all retries.", error);
+                        throw new Error("Failed to connect to the Gemini API after multiple attempts.");
+                    }
+                    // Network errors
+                    const delay = Math.pow(2, attempt) * 1000 + Math.random() * 1000;
+                    console.warn(`Network error. Retrying in ${delay.toFixed(0)}ms...`);
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        };
+
+        /**
+         * Calls the Gemini API to get a response.
+         */
+        const generateResponse = async (userPrompt) => {
+            // System Instruction (Persona is professional and English-focused)
+            const systemInstruction = "You are Vansh AI, an advanced Full-Stack Coding Assistant. You were created by Vansh Tailor, a Data Science student at IIT Madras. You are professional, precise, and logical. You always provide clean, accurate, and developer-friendly code and explanations. Your expertise lies in C, C++, Java, DSA, and Full-Stack development. All responses must be in English.";
+            
+            // Add the new user message to the history for context
+            chatHistory.push({ role: "user", parts: [{ text: userPrompt }] });
+
+            const payload = {
+                contents: chatHistory,
+                // System instruction to define the chatbot's persona
+                systemInstruction: {
+                    parts: [{ text: systemInstruction }]
+                },
+            };
+
+            const options = {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            };
+
+            try {
+                const response = await exponentialBackoffFetch(API_URL, options);
+                const result = await response.json();
+                
+                const candidate = result.candidates?.[0];
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    const text = candidate.content.parts[0].text;
+                    
+                    // Add the model's response to the history for the next turn
+                    chatHistory.push({ role: "model", parts: [{ text: text }] });
+                    return text;
+                } else {
+                    console.error("Unexpected API response structure:", result);
+                    return "Sorry, I received an unexpected response from the API.";
+                }
+
+            } catch (error) {
+                console.error("Gemini API call failed:", error);
+                // Remove the last user message from history if the API failed to respond
+                chatHistory.pop(); 
+                throw new Error(`Connection Error: ${error.message}`);
+            }
+        };
+
+        // --- 3. UI RENDERING ---
+
+        /**
+         * Renders a message bubble in the chat history.
+         */
+        const renderMessage = (role, text) => {
+            const container = document.createElement('div');
+            container.className = `flex ${role === 'user' ? 'justify-end' : 'justify-start'}`;
+
+            const bubble = document.createElement('div');
+            // Use markdown-style formatting for professional look (code blocks, inline code, bold)
+            const formattedText = text
+                .replace(/```(\w+)?\n([\s\S]*?)\n```/g, (match, lang, code) => 
+                    `<pre class="p-3 my-2 text-xs overflow-x-auto bg-gray-800 text-gray-200 rounded-lg font-mono">${code}</pre>`
+                )
+                .replace(/`([^`]+)`/g, (match, code) => 
+                    `<code class="text-sm bg-gray-200 text-red-600 rounded px-1 py-0.5 font-mono">${code}</code>`
+                )
+                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\n/g, '<br>'); // Simple line breaks
+
+            bubble.innerHTML = `
+                <p class="text-sm font-semibold ${role === 'user' ? 'text-white' : 'text-indigo-700'}">
+                    ${role === 'user' ? 'You' : 'Vansh AI'}
+                </p>
+                <p class="text-base ${role === 'user' ? 'text-gray-100' : 'text-gray-800'} mt-1">
+                    ${formattedText}
+                </p>
+            `;
+            
+            // Enhanced bubble styling
+            bubble.className = `p-4 rounded-2xl max-w-[85%] shadow-lg transition-transform duration-200 
+                ${role === 'user' 
+                    ? 'bg-indigo-600 rounded-br-none transform hover:scale-[1.01] shadow-indigo-400/50' 
+                    : 'bg-indigo-50 rounded-tl-none transform hover:scale-[1.01] border-l-4 border-indigo-500'
+                }`;
+
+            container.appendChild(bubble);
+            conversationHistoryEl.appendChild(container); // Append to the new history div
+            
+            // Scroll to the bottom
+            chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+        };
+        
+        /**
+         * Renders the clickable prompt suggestions in the 2x2 grid style.
+         */
+        const renderSuggestions = () => {
+            suggestionButtonsEl.innerHTML = ''; // Clear previous buttons
+            SUGGESTIONS.forEach(item => {
+                const button = document.createElement('button');
+                // Enhanced suggestion button styling to match the image: soft, centered, icon
+                button.className = 'suggestion-btn p-5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl transition duration-150 text-left shadow-sm hover:shadow-lg focus:ring-2 focus:ring-indigo-400';
+                
+                button.innerHTML = `
+                    <div class="flex items-start">
+                        <span class="text-lg mr-2">${item.icon}</span>
+                        <span class="text-base font-medium">${item.text}</span>
+                    </div>
+                `;
+                button.onclick = () => handleSuggestionClick(item.text);
+                suggestionButtonsEl.appendChild(button);
+            });
+        };
+        
+        /**
+         * Hides the entire prompt suggestions area.
+         */
+        const hideSuggestions = () => {
+            if (!suggestionsAreaEl.classList.contains('hidden')) {
+                // Apply transition for smooth fading
+                suggestionsAreaEl.classList.add('opacity-0', 'pointer-events-none');
+                setTimeout(() => {
+                    suggestionsAreaEl.classList.add('hidden');
+                }, 300); // Match transition duration
+            }
+        };
+
+        // --- 4. MAIN INTERACTION LOGIC ---
+
+        /**
+         * Handles the click on a suggestion button.
+         */
+        const handleSuggestionClick = (promptText) => {
+            // When a suggestion is clicked, the prompt is set, and the process starts.
+            userInputEl.value = promptText;
+            handleUserSubmission();
+        };
+
+        /**
+         * Handles the user submission and triggers API call.
+         */
+        const handleUserSubmission = async () => {
+            if (isGenerating) return;
+
+            const userPrompt = userInputEl.value.trim();
+            if (!userPrompt) return;
+            
+            if (API_KEY === "YOUR_GEMINI_API_KEY_HERE" || API_KEY === "") {
+                errorBoxEl.textContent = "Enter API Key: Please insert your Gemini API key in the JavaScript code.";
+                errorBoxEl.classList.remove('hidden');
+                return;
+            }
+
+            // User's core request is to hide suggestions after first interaction
+            hideSuggestions(); 
+
+            // 1. Setup UI for generation
+            userInputEl.value = '';
+            isGenerating = true;
+            sendButtonEl.disabled = true;
+            errorBoxEl.classList.add('hidden');
+            typingIndicatorEl.classList.remove('hidden');
+
+            // 2. Render user message
+            renderMessage('user', userPrompt);
+
+            try {
+                // 3. Mandatory delay has been removed for faster response
+                await new Promise(resolve => setTimeout(resolve, THINKING_DELAY_MS));
+
+                // 4. Get API response
+                const responseText = await generateResponse(userPrompt);
+                
+                // 5. Render model response
+                renderMessage('model', responseText);
+            
+            } catch (error) {
+                // 6. Handle errors
+                const errorMessage = `Generation failed: ${error.message}. Please try again.`;
+                errorBoxEl.textContent = errorMessage;
+                errorBoxEl.classList.remove('hidden');
+                renderMessage('model', "Sorry, I encountered an error while processing your request. Please check your connection and try again.");
+
+            } finally {
+                // 7. Reset UI
+                isGenerating = false;
+                sendButtonEl.disabled = false;
+                typingIndicatorEl.classList.add('hidden');
+                userInputEl.focus();
+            }
+        };
+
+        // --- 5. INITIALIZATION AND EVENT LISTENERS ---
+        window.onload = renderSuggestions; // Render suggestions when the page loads
+        
+        sendButtonEl.addEventListener('click', handleUserSubmission);
+
+        // Initial focus on input
+        userInputEl.focus();
+
+    </script>
+</body>
+</html>
